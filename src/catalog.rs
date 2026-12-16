@@ -1,9 +1,76 @@
 use super::*;
 use std::collections::BTreeMap;
+pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 // Operation, method, relative route, arguments (? marks optional).
 pub type Op = (&'static str, &'static str, &'static str, &'static str);
 pub const OPS: &[Op] = &[
+    (
+        "talk.send",
+        "POST",
+        "ocs/v2.php/apps/spreed/api/v1/chat/:token",
+        "token message options?",
+    ),
+    (
+        "talk.messages",
+        "GET",
+        "ocs/v2.php/apps/spreed/api/v1/chat/:token",
+        "token options?",
+    ),
+    (
+        "talk.rooms",
+        "GET",
+        "ocs/v2.php/apps/spreed/api/v4/room",
+        "options?",
+    ),
+    (
+        "talk.create",
+        "POST",
+        "ocs/v2.php/apps/spreed/api/v4/room",
+        "roomType options?",
+    ),
+    (
+        "talk.participants",
+        "GET",
+        "ocs/v2.php/apps/spreed/api/v4/room/:token/participants",
+        "token",
+    ),
+    (
+        "talk.add",
+        "POST",
+        "ocs/v2.php/apps/spreed/api/v4/room/:token/participants",
+        "token newParticipant options?",
+    ),
+    (
+        "talk.remove",
+        "DELETE",
+        "ocs/v2.php/apps/spreed/api/v4/room/:token/attendees",
+        "token attendeeId",
+    ),
+    (
+        "talk.file",
+        "POST",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "path shareWith options?",
+    ),
+    (
+        "notification.list",
+        "GET",
+        "ocs/v2.php/apps/notifications/api/v2/notifications",
+        "",
+    ),
+    (
+        "notification.dismiss",
+        "DELETE",
+        "ocs/v2.php/apps/notifications/api/v2/notifications/:id",
+        "id",
+    ),
+    (
+        "system.request",
+        "GET",
+        ":endpoint",
+        "endpoint method options?",
+    ),
     ("system.status", "GET", "status.php", ""),
     (
         "system.capabilities",
@@ -156,7 +223,16 @@ pub fn schema() -> String {
         };
         let mut field =
             json!({"name":key,"type":"string","label":label,"showIf":{"operation":names}});
-        if boolean(key) {
+        if key == "method" {
+            field["type"] = json!("select");
+            field["default"] = json!("GET");
+            field["options"] = json!(
+                METHODS
+                    .iter()
+                    .map(|m| json!({"label":m,"value":m}))
+                    .collect::<Vec<_>>()
+            );
+        } else if boolean(key) {
             field["type"] = json!("boolean");
             field["default"] = json!(false)
         } else if matches!(key, "options" | "content") {
@@ -171,6 +247,9 @@ pub fn arguments(op: Op, cfg: &Value, row: &Value) -> Result<Value> {
     for token in op.3.split_whitespace() {
         let key = token.trim_end_matches('?');
         let mut val = cfg[key].clone();
+        if key == "method" && val.is_null() {
+            val = json!("GET")
+        }
         if let Some(field) = val
             .as_str()
             .and_then(|s| s.strip_prefix("{{"))

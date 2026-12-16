@@ -16,3 +16,9 @@ Overwrite is off by default. `share.public` options example:
 `{"permissions":1,"label":"Report","expireDate":"2027-01-31"}`.
 Use permissions 4 for file drop on a folder. Workflow fields are visible:
 keep secrets out of saved configuration.
+
+Talk uses chat v1 and room v4. For `talk.file`, `shareWith` is a room token.
+For `talk.remove`, look up the attendee ID with `talk.participants`.
+`system.request` takes a decoded path relative to the connection, e.g.
+`ocs/v2.php/cloud/users`, and JSON options. Use `notification.list` and
+`notification.dismiss` for the Notifications app.

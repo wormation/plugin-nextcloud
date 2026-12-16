@@ -1,4 +1,30 @@
 use super::*;
+#[test]
+fn custom_request_is_relative() {
+    let c = config(
+        json!({"operation":"system.request","endpoint":"ocs/v2.php/cloud/users","options":{"search":"a & b"}}),
+    );
+    run(&c, &mut [json!({})], |req| {
+        assert_eq!(
+            req.url,
+            "https://cloud.example/nc/ocs/v2.php/cloud/users?search=a%20%26%20b"
+        );
+        Ok(response(204, b""))
+    })
+    .unwrap();
+}
+#[test]
+fn talk_file_share() {
+    let c = config(json!({"operation":"talk.file","path":"/a","shareWith":"room"}));
+    run(&c, &mut [json!({})], |req| {
+        assert_eq!(
+            serde_json::from_slice::<Value>(req.body.as_ref().unwrap()).unwrap()["shareType"],
+            10
+        );
+        Ok(response(201, b""))
+    })
+    .unwrap();
+}
 fn config(mut c: Value) -> Value {
     c["credential"] = json!({"url":"https://cloud.example/nc/","fields":{"username":"a@b"}});
     c

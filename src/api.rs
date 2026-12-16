@@ -24,10 +24,20 @@ pub fn plan(
     args: &Value,
 ) -> Result<Vec<HttpRequest>> {
     let text = |k: &str| args[k].as_str().unwrap_or_default();
+    let method = if name == "system.request" {
+        let m = text("method");
+        if !catalog::METHODS.contains(&m) {
+            return Err(invalid("Unsupported method"));
+        }
+        m
+    } else {
+        method
+    };
     let mut parts = vec![];
     for part in route.split('/') {
         parts.push(match part {
             ":me" => user.into(),
+            ":endpoint" => path(text("endpoint"))?,
             ":path" if text("path") == "/" && method == "PROPFIND" => String::new(),
             ":path" => path(text("path"))?,
             _ if part.starts_with(':') => segment(text(&part[1..]))?,
@@ -103,20 +113,24 @@ pub fn plan(
         let mut params = args["options"].as_object().cloned().unwrap_or_default();
         for token in keys.split_whitespace() {
             let key = token.trim_end_matches('?');
-            if key != "options"
+            if !matches!(key, "options" | "method")
                 && !route.split('/').any(|p| p.strip_prefix(':') == Some(key))
                 && !args[key].is_null()
             {
                 params.insert(key.into(), args[key].clone());
             }
         }
-        if name.starts_with("share.") && method == "POST" {
+        if name == "talk.messages" {
+            params.entry("lookIntoFuture").or_insert(json!(0));
+        }
+        if (name.starts_with("share.") || name == "talk.file") && method == "POST" {
             params.insert(
                 "shareType".into(),
                 json!(match name {
                     "share.user" => 0,
                     "share.group" => 1,
                     "share.email" => 4,
+                    "talk.file" => 10,
                     _ => 3,
                 }),
             );
@@ -146,6 +160,9 @@ fn scalar(v: &Value) -> String {
 }
 pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
     let status = res.status;
+    if name == "talk.messages" && status == 304 {
+        return Ok(json!([]));
+    }
     if name == "file.exists" && status == 404 {
         return Ok(json!({"exists":false}));
     }
