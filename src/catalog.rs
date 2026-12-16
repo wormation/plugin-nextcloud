@@ -6,6 +6,60 @@ pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 pub type Op = (&'static str, &'static str, &'static str, &'static str);
 pub const OPS: &[Op] = &[
     (
+        "deck.boards",
+        "GET",
+        "index.php/apps/deck/api/v1.0/boards",
+        "options?",
+    ),
+    (
+        "deck.stacks",
+        "GET",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks",
+        "board",
+    ),
+    (
+        "deck.cards",
+        "GET",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack",
+        "board stack",
+    ),
+    (
+        "deck.get",
+        "GET",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards/:card",
+        "board stack card",
+    ),
+    (
+        "deck.create",
+        "POST",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards",
+        "board stack title options?",
+    ),
+    (
+        "deck.update",
+        "PUT",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards/:card",
+        "board stack card options",
+    ),
+    (
+        "deck.move",
+        "PUT",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards/:card/reorder",
+        "board stack card stackId order",
+    ),
+    (
+        "deck.assign",
+        "PUT",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards/:card/assignUser",
+        "board stack card userId",
+    ),
+    (
+        "deck.archive",
+        "PUT",
+        "index.php/apps/deck/api/v1.0/boards/:board/stacks/:stack/cards/:card/archive",
+        "board stack card",
+    ),
+    (
         "calendar.list",
         "PROPFIND",
         "remote.php/dav/calendars/:me/",

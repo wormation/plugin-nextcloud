@@ -35,3 +35,8 @@ collection slug (e.g. `personal`). Supply `filename` including `.ics` or
 for concurrent edits. `task.complete` performs a conditional read/modify/write
 for one VTODO. `event.list` accepts a UTC range such as `20270101T000000Z`
 to `20270201T000000Z`. `contact.search` matches names or email addresses.
+
+Deck v1.0: use `deck.boards`, `deck.stacks`, `deck.cards` to discover IDs.
+Create defaults to type `plain` and order 0. For `deck.update`, supply the
+full updated card fields in options. For moves, `stack` is the current stack,
+`stackId` is the destination and `order` is the desired position.

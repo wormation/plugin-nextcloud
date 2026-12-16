@@ -1,5 +1,19 @@
 use super::*;
 #[test]
+fn move_card() {
+    let c =
+        config(json!({"operation":"deck.move","board":1,"stack":2,"card":3,"stackId":4,"order":0}));
+    run(&c, &mut [json!({})], |req| {
+        assert!(req.url.ends_with("/boards/1/stacks/2/cards/3/reorder"));
+        assert_eq!(
+            serde_json::from_slice::<Value>(req.body.as_ref().unwrap()).unwrap(),
+            json!({"stackId":4,"order":0})
+        );
+        Ok(response(204, b""))
+    })
+    .unwrap();
+}
+#[test]
 fn complete_preserves_alarm_and_checks_version() {
     let c = config(json!({"operation":"task.complete","collection":"personal","filename":"x.ics"}));
     let mut methods = vec![];

@@ -173,6 +173,25 @@ pub fn plan(
                 }),
             );
         }
+        if name == "deck.create" {
+            params.entry("type").or_insert(json!("plain"));
+            params.entry("order").or_insert(json!(0));
+        }
+        if name == "deck.move" {
+            for key in ["stackId", "order"] {
+                params.insert(
+                    key.into(),
+                    json!(
+                        text(key)
+                            .parse::<u32>()
+                            .map_err(|_| invalid("Expected numeric stackId and order"))?
+                    ),
+                );
+            }
+        }
+        if name.starts_with("deck.") || (method != "GET" && !params.is_empty()) {
+            header(&mut req, "Content-Type", "application/json");
+        }
         if method == "GET" {
             let query = params
                 .iter()
@@ -184,7 +203,6 @@ pub fn plan(
                 req.url.push_str(&query)
             }
         } else if !params.is_empty() {
-            header(&mut req, "Content-Type", "application/json");
             req.body = Some(Value::Object(params).to_string().into_bytes());
         }
     }
@@ -241,6 +259,13 @@ pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
     }
     let data: Value =
         serde_json::from_slice(&res.body).map_err(|_| failed("Invalid Nextcloud JSON"))?;
+    if name == "deck.cards" {
+        return data
+            .get("cards")
+            .filter(|a| a.is_array())
+            .cloned()
+            .ok_or_else(|| failed("Missing cards in stack"));
+    }
     if let Some(ocs) = data.get("ocs") {
         if ocs["meta"]["status"] != "ok" {
             return Err(failed("Nextcloud OCS operation failed"));
