@@ -6,6 +6,30 @@ pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 pub type Op = (&'static str, &'static str, &'static str, &'static str);
 pub const OPS: &[Op] = &[
     (
+        "webhook.list",
+        "GET",
+        "ocs/v2.php/apps/webhook_listeners/api/v1/webhooks",
+        "",
+    ),
+    (
+        "webhook.create",
+        "POST",
+        "ocs/v2.php/apps/webhook_listeners/api/v1/webhooks",
+        "event uri options?",
+    ),
+    (
+        "webhook.update",
+        "POST",
+        "ocs/v2.php/apps/webhook_listeners/api/v1/webhooks/:id",
+        "id event uri options?",
+    ),
+    (
+        "webhook.delete",
+        "DELETE",
+        "ocs/v2.php/apps/webhook_listeners/api/v1/webhooks/:id",
+        "id",
+    ),
+    (
         "deck.boards",
         "GET",
         "index.php/apps/deck/api/v1.0/boards",

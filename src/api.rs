@@ -173,6 +173,12 @@ pub fn plan(
                 }),
             );
         }
+        if name.starts_with("webhook.") && method == "POST" {
+            if !text("uri").starts_with("https://") {
+                return Err(invalid("Expected HTTPS callback URL"));
+            }
+            params.entry("httpMethod").or_insert(json!("POST"));
+        }
         if name == "deck.create" {
             params.entry("type").or_insert(json!("plain"));
             params.entry("order").or_insert(json!(0));

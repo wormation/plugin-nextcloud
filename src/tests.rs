@@ -1,5 +1,20 @@
 use super::*;
 #[test]
+fn changes_skip_unchanged() {
+    let rows = vec![
+        json!({"previous":[{"href":"a"},{"href":"b"},{"href":"c"}],"nextcloud":[{"href":"a"},{"href":"b","getetag":"2"},{"href":"d"}]}),
+    ];
+    let updates = changes::diff(&json!({}), rows).unwrap();
+    assert_eq!(updates,json!([{"change":"updated","nextcloud":{"href":"b","getetag":"2"}},{"change":"created","nextcloud":{"href":"d"}},{"change":"deleted","nextcloud":{"href":"c"}}]).as_array().unwrap().clone());
+    assert!(
+        changes::diff(
+            &json!({}),
+            vec![json!({"previous":[],"nextcloud":[{"href":"a"},{"href":"a"}]})]
+        )
+        .is_err()
+    );
+}
+#[test]
 fn move_card() {
     let c =
         config(json!({"operation":"deck.move","board":1,"stack":2,"card":3,"stackId":4,"order":0}));

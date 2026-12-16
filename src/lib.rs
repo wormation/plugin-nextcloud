@@ -1,5 +1,6 @@
 mod api;
 mod catalog;
+mod changes;
 mod dav;
 #[cfg(test)]
 mod tests;
@@ -18,22 +19,25 @@ fn failed(msg: &str) -> NodeError {
 struct Nextcloud;
 impl Guest for Nextcloud {
     fn descriptors() -> Vec<Descriptor> {
-        vec![Descriptor {
-            kind: "nextcloud.api".into(),
-            display_name: "Nextcloud".into(),
-            category: "Productivity".into(),
-            description: "Access Nextcloud with a saved app password.".into(),
-            icon: "plugin:nextcloud".into(),
-            inputs: vec!["main".into()],
-            outputs: vec!["main".into()],
-            dynamic_outputs: false,
-            config_schema: catalog::schema(),
-        }]
+        vec![
+            Descriptor {
+                kind: "nextcloud.api".into(),
+                display_name: "Nextcloud".into(),
+                category: "Productivity".into(),
+                description: "Access Nextcloud with a saved app password.".into(),
+                icon: "plugin:nextcloud".into(),
+                inputs: vec!["main".into()],
+                outputs: vec!["main".into()],
+                dynamic_outputs: false,
+                config_schema: catalog::schema(),
+            },
+            changes::descriptor(),
+        ]
     }
     fn output_ports(_: String, _: String) -> Vec<String> {
         vec!["main".into()]
     }
-    fn execute(_: String, ctx: Context) -> Result<NodeResult> {
+    fn execute(kind: String, ctx: Context) -> Result<NodeResult> {
         let config = guest::parse_config(&ctx)?;
         let items = ctx
             .inputs
@@ -42,11 +46,15 @@ impl Guest for Nextcloud {
             .map_or("[]", |p| &p.items);
         let mut rows: Vec<Value> =
             serde_json::from_str(items).map_err(|_| failed("Expected main array"))?;
-        run(&config, &mut rows, |req| {
-            host::http_fetch(req).map_err(|_| {
-                failed("Nextcloud transport failed; check destination and host limits")
-            })
-        })?;
+        match kind.as_str() {
+            "nextcloud.changes" => rows = changes::diff(&config, rows)?,
+            "nextcloud.api" => run(&config, &mut rows, |req| {
+                host::http_fetch(req).map_err(|_| {
+                    failed("Nextcloud transport failed; check destination and host limits")
+                })
+            })?,
+            _ => return Err(invalid("Unknown Nextcloud node")),
+        }
         Ok(NodeResult::Output(vec![PortItems {
             port: "main".into(),
             items: Value::Array(rows).to_string(),

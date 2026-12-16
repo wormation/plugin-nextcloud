@@ -40,3 +40,19 @@ Deck v1.0: use `deck.boards`, `deck.stacks`, `deck.cards` to discover IDs.
 Create defaults to type `plain` and order 0. For `deck.update`, supply the
 full updated card fields in options. For moves, `stack` is the current stack,
 `stackId` is the destination and `order` is the desired position.
+
+## Event workflows
+
+- Connect a Wormation Webhook trigger. With Nextcloud Webhook Listeners
+  enabled, call `webhook.create` once with its HTTPS URI and an event class
+  supported by your server (e.g. `OCP\Files\Events\Node\NodeCreatedEvent`).
+  POST is the default. Use `webhook.list`, `.update` and `.delete` to manage
+  subscriptions. Registration requires Nextcloud administration rights.
+- For polling, use Schedule → load last snapshot as `previous` → Nextcloud
+  list → branch to persist the new `nextcloud` array and compare via
+  `nextcloud.changes`. State belongs to the workflow; initialize `previous`
+  with `[]` to emit all existing records or seed it to skip the first run.
+  Use the default `href` for files, events and tasks; use `id` for shares
+  and Talk messages. Filter `created` for new messages in a rolling window.
+  Only compare complete snapshots for deletions. Output has one `change`
+  and `nextcloud` record per difference. The comparison node needs no account.
