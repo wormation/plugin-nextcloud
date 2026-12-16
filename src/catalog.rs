@@ -456,8 +456,13 @@ fn boolean(key: &str) -> bool {
 pub fn schema() -> String {
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     let mut options = vec![];
-    for &(name, _, _, args) in OPS {
-        options.push(json!({"value":name,"label":name.replace('.', " · ")}));
+    let mut ops = OPS.to_vec();
+    ops.sort_by_key(|op| op.0);
+    for (name, _, _, args) in ops {
+        let (resource, action) = name.split_once('.').unwrap();
+        let title = |s: &str| format!("{}{}", s[..1].to_uppercase(), &s[1..]);
+        options
+            .push(json!({"value":name,"label":format!("{} · {}",title(resource),title(action))}));
         for key in args.split_whitespace() {
             groups
                 .entry(key.trim_end_matches('?'))
@@ -474,6 +479,14 @@ pub fn schema() -> String {
             "parents" => "Create missing directories",
             "base64" => "Decode Base64 input",
             "content" => "Content or {{itemField}}",
+            "stackId" => "Destination stack ID",
+            "token" => "Room token",
+            "etag" => "ETag (optional)",
+            "shareWith" => "Recipient or room token",
+            "uri" => "Webhook callback URL",
+            "endpoint" => "Relative API path",
+            "start" => "Start (UTC, YYYYMMDDTHHMMSSZ)",
+            "end" => "End (UTC, YYYYMMDDTHHMMSSZ)",
             _ => key,
         };
         let mut field =

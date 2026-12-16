@@ -33,12 +33,7 @@ pub fn query(name: &str, user: &str, args: &Value) -> Result<String> {
     let props = "<d:prop><d:displayname/><d:getetag/><d:getcontenttype/><d:getcontentlength/><d:getlastmodified/><d:resourcetype/><d:quota-used-bytes/><d:quota-available-bytes/><oc:fileid/></d:prop>";
     let ns = r#"xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns""#;
     if name == "file.search" {
-        let term = args["search"]
-            .as_str()
-            .unwrap_or_default()
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
+        let term = escape(args["search"].as_str().unwrap_or_default());
         return Ok(format!(
             r#"<d:searchrequest {ns}><d:basicsearch><d:select>{props}</d:select><d:from><d:scope><d:href>/files/{user}/</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where><d:like><d:prop><d:displayname/></d:prop><d:literal>%{term}%</d:literal></d:like></d:where></d:basicsearch></d:searchrequest>"#
         ));

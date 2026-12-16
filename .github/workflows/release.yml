@@ -7,3 +7,19 @@ permissions:
 jobs:
   release:
     uses: wormation/plugin-release-action/.github/workflows/release.yml@c9bbf7ccee915704e2f0767dfba102d304c473ff # v1.4.0
+  checksums:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check published bundle and attach SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          file="nextcloud-${TAG#v}.wormation-plugin"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$file"
+          sha256sum "$file" | tee SHA256SUMS
+          digest=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | select(.name | endswith(".wormation-plugin")) | .digest')
+          test "$digest" = "sha256:$(cut -d' ' -f1 SHA256SUMS)"
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" SHA256SUMS

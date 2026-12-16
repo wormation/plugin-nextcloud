@@ -1,5 +1,62 @@
 use super::*;
 #[test]
+fn all_operations_build_on_selected_origin() {
+    let mut names = std::collections::BTreeSet::new();
+    for &op in catalog::OPS {
+        assert!(names.insert(op.0));
+        let mut cfg = config(json!({"operation":op.0}));
+        for token in op.3.split_whitespace().filter(|s| !s.ends_with('?')) {
+            cfg[token] = match token {
+                "options" => json!({"title":"Sample"}),
+                "uri" => json!("https://example.org/hook"),
+                "method" => json!("POST"),
+                "content" if op.0.starts_with("contact.") => json!("BEGIN:VCARD\nEND:VCARD"),
+                "content" if op.0.starts_with("task.") => json!("BEGIN:VTODO\nEND:VTODO"),
+                "content" => json!("BEGIN:VEVENT\nEND:VEVENT"),
+                _ => json!("1"),
+            };
+        }
+        let args = catalog::arguments(op, &cfg, &json!({})).unwrap();
+        let requests = api::plan(op, "https://cloud.example/nc", "user", &args).unwrap();
+        for r in requests {
+            assert!(r.url.starts_with("https://cloud.example/nc/"));
+            assert!(!r.url.contains("/:"));
+            assert!(
+                !r.headers
+                    .iter()
+                    .any(|(k, _)| k.eq_ignore_ascii_case("authorization"))
+            );
+            if matches!(r.method.as_str(), "PROPFIND" | "REPORT" | "SEARCH") {
+                roxmltree::Document::parse(std::str::from_utf8(&r.body.unwrap()).unwrap()).unwrap();
+            }
+        }
+    }
+    let schema = catalog::schema();
+    println!(
+        "{} operations, {} bytes in API schema",
+        names.len(),
+        schema.len()
+    );
+    assert!(schema.len() < 32768);
+}
+#[test]
+fn request_budget_is_checked_before_network() {
+    let c = config(json!({"operation":"task.complete","collection":"personal","filename":"x.ics"}));
+    assert!(run(&c, &mut vec![json!({}); 9], |_| panic!()).is_err());
+}
+#[test]
+fn not_found_and_forbidden_are_distinct() {
+    assert_eq!(
+        api::parse("file.exists", response(404, b"")).unwrap(),
+        json!({"exists":false})
+    );
+    assert!(api::parse("file.exists", response(403, b"")).is_err());
+    assert_eq!(
+        api::parse("file.download", response(200, &[0, 255])).unwrap()["base64"],
+        "AP8="
+    );
+}
+#[test]
 fn changes_skip_unchanged() {
     let rows = vec![
         json!({"previous":[{"href":"a"},{"href":"b"},{"href":"c"}],"nextcloud":[{"href":"a"},{"href":"b","getetag":"2"},{"href":"d"}]}),

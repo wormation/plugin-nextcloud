@@ -1,5 +1,8 @@
 # Nextcloud for Wormation
 
+[Download v1.0.0](https://github.com/wormation/plugin-nextcloud/releases/tag/v1.0.0)
+and verify the downloaded bundle with `shasum -a 256 -c SHA256SUMS`.
+
 Install the `.wormation-plugin` from GitHub Releases. Approve the Nextcloud
 account type and activate the package. Select a saved account in `nextcloud.api`
 using your public HTTPS base URL, user ID and a Nextcloud app password.
@@ -56,3 +59,42 @@ full updated card fields in options. For moves, `stack` is the current stack,
   and Talk messages. Filter `created` for new messages in a rolling window.
   Only compare complete snapshots for deletions. Output has one `change`
   and `nextcloud` record per difference. The comparison node needs no account.
+
+## Compatibility and limits
+
+Tested offline with Wormation v0.26.0, Rust guest SDK 0.1.1 and node WIT
+0.2.0. Use a public HTTPS connection; private networks are blocked by the
+tenant runtime. Use the actual Nextcloud user ID, not an email alias.
+Install the corresponding Nextcloud apps for optional APIs. Check a new
+connection with `user.current`, then try `file.list` with `/`.
+The built-in connection test uses `/ocs/v2.php/cloud/user`; if the server
+requires an OCS header, use `user.current` in a workflow.
+
+Host limits include 16 HTTP calls per execution and 2 MiB per HTTP body.
+Folder creation and task completion use extra calls. Each list operation
+returns a single response, so page large results with API options when
+available. Existing server changes are not rolled back if a later call
+fails. Keep the prior package version active while saved flows reference it.
+
+## Build and release
+
+Install Rust with `wasm32-unknown-unknown`, `wasm-tools`, Python 3 and
+`wormation-server` (or set `WORMATION_SERVER` to its path).
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+sh build.sh
+python3 check.py
+cargo clean
+```
+
+`check.py` tests the WASM component and a temporary tenant bundle without
+network or credentials. Rust tests use mock HTTP. For a release, update
+Cargo.toml, Cargo.lock and manifest.toml together and push the matching
+`vX.Y.Z` tag. The pinned Wormation workflow builds, packages, independently
+verifies and publishes the bundle. SHA256SUMS checks file integrity; this
+distribution is unsigned. For signature-enforcing installations, package
+with your trusted operator key using `wormation-server plugin pack` and
+`--signing-key` in a protected environment.
