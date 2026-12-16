@@ -23,7 +23,7 @@ impl Guest for Nextcloud {
             Descriptor {
                 kind: "nextcloud.api".into(),
                 display_name: "Nextcloud".into(),
-                category: "Productivity".into(),
+                category: "Integrations".into(),
                 description: "Access Nextcloud with a saved app password.".into(),
                 icon: "plugin:nextcloud".into(),
                 inputs: vec!["main".into()],

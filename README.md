@@ -1,10 +1,11 @@
 # Nextcloud for Wormation
 
-[Download v1.0.0](https://github.com/wormation/plugin-nextcloud/releases/tag/v1.0.0)
+[Download v1.0.1](https://github.com/wormation/plugin-nextcloud/releases/tag/v1.0.1)
 and verify the downloaded bundle with `shasum -a 256 -c SHA256SUMS`.
 
 Install the `.wormation-plugin` from GitHub Releases. Approve the Nextcloud
-account type and activate the package. Select a saved account in `nextcloud.api`
+account type and activate the package. Find **Nextcloud** and **Nextcloud Changes**
+under **Integrations** in the node palette. Select a saved account in `nextcloud.api`
 using your public HTTPS base URL, user ID and a Nextcloud app password.
 The host applies Basic auth; the guest only sees public connection fields.
 

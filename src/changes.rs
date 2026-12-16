@@ -5,7 +5,7 @@ pub fn descriptor() -> Descriptor {
     Descriptor {
         kind: "nextcloud.changes".into(),
         display_name: "Nextcloud Changes".into(),
-        category: "Productivity".into(),
+        category: "Integrations".into(),
         description: "Compare previous and nextcloud snapshots from a scheduled workflow.".into(),
         icon: "plugin:nextcloud".into(),
         inputs: vec!["main".into()],

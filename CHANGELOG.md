@@ -1,5 +1,7 @@
 # Changelog
 
+- **1.0.1** — Move Nextcloud and Nextcloud Changes to the Integrations palette.
+
 - **1.0.0** — First stable bundle. Two node kinds, 77 API operations,
   configuration validation, offline component and package tests, SHA-256.
 - **0.6.0** — Webhook Listeners subscriptions and snapshot change detection.
