@@ -5,6 +5,63 @@ pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 // Operation, method, relative route, arguments (? marks optional).
 pub type Op = (&'static str, &'static str, &'static str, &'static str);
 pub const OPS: &[Op] = &[
+    ("user.current", "GET", "ocs/v2.php/cloud/user", ""),
+    ("user.list", "GET", "ocs/v2.php/cloud/users", "options?"),
+    (
+        "user.get",
+        "GET",
+        "ocs/v2.php/cloud/users/:userid",
+        "userid",
+    ),
+    (
+        "user.create",
+        "POST",
+        "ocs/v2.php/cloud/users",
+        "userid options",
+    ),
+    (
+        "user.update",
+        "PUT",
+        "ocs/v2.php/cloud/users/:userid",
+        "userid key value",
+    ),
+    (
+        "user.enable",
+        "PUT",
+        "ocs/v2.php/cloud/users/:userid/enable",
+        "userid",
+    ),
+    (
+        "user.disable",
+        "PUT",
+        "ocs/v2.php/cloud/users/:userid/disable",
+        "userid",
+    ),
+    (
+        "user.delete",
+        "DELETE",
+        "ocs/v2.php/cloud/users/:userid",
+        "userid",
+    ),
+    ("group.list", "GET", "ocs/v2.php/cloud/groups", "options?"),
+    (
+        "group.create",
+        "POST",
+        "ocs/v2.php/cloud/groups",
+        "groupid options?",
+    ),
+    (
+        "group.add",
+        "POST",
+        "ocs/v2.php/cloud/users/:userid/groups",
+        "userid groupid",
+    ),
+    (
+        "group.remove",
+        "DELETE",
+        "ocs/v2.php/cloud/users/:userid/groups",
+        "userid groupid",
+    ),
     (
         "talk.send",
         "POST",

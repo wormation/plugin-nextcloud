@@ -1,5 +1,19 @@
 use super::*;
 #[test]
+fn group_membership() {
+    let c = config(json!({"operation":"group.remove","userid":"a+b","groupid":"team"}));
+    run(&c, &mut [json!({})], |req| {
+        assert_eq!(req.method, "DELETE");
+        assert!(req.url.ends_with("/cloud/users/a%2Bb/groups"));
+        assert_eq!(
+            req.body.as_deref(),
+            Some(br#"{"groupid":"team"}"#.as_slice())
+        );
+        Ok(response(204, b""))
+    })
+    .unwrap();
+}
+#[test]
 fn custom_request_is_relative() {
     let c = config(
         json!({"operation":"system.request","endpoint":"ocs/v2.php/cloud/users","options":{"search":"a & b"}}),

@@ -22,3 +22,8 @@ For `talk.remove`, look up the attendee ID with `talk.participants`.
 `system.request` takes a decoded path relative to the connection, e.g.
 `ocs/v2.php/cloud/users`, and JSON options. Use `notification.list` and
 `notification.dismiss` for the Notifications app.
+
+Provisioning uses `user.*` and `group.*`. Use `user.current` to verify access.
+For `user.create` provide a user ID and options like `{"email":"ada@example.org"}`.
+Use `user.update` for a single key/value change. Group membership requires
+`userid` and `groupid`. Provisioning requires appropriate admin rights.
