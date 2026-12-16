@@ -1,0 +1,181 @@
+use super::*;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use urlencoding::encode;
+pub fn segment(s: &str) -> Result<String> {
+    if matches!(s, "" | "." | "..") || s.contains(['/', '\\']) || s.contains(char::is_control) {
+        return Err(invalid("Invalid path segment"));
+    }
+    Ok(encode(s).into_owned())
+}
+fn path(s: &str) -> Result<String> {
+    s.trim_matches('/')
+        .split('/')
+        .map(segment)
+        .collect::<Result<Vec<_>>>()
+        .map(|v| v.join("/"))
+}
+fn header(req: &mut HttpRequest, key: &str, value: &str) {
+    req.headers.push((key.into(), value.into()))
+}
+pub fn plan(
+    (name, method, route, keys): catalog::Op,
+    base: &str,
+    user: &str,
+    args: &Value,
+) -> Result<Vec<HttpRequest>> {
+    let text = |k: &str| args[k].as_str().unwrap_or_default();
+    let mut parts = vec![];
+    for part in route.split('/') {
+        parts.push(match part {
+            ":me" => user.into(),
+            ":path" if text("path") == "/" && method == "PROPFIND" => String::new(),
+            ":path" => path(text("path"))?,
+            _ if part.starts_with(':') => segment(text(&part[1..]))?,
+            _ => part.into(),
+        });
+    }
+    let mut req = HttpRequest {
+        url: format!("{base}/{}", parts.join("/")),
+        method: method.into(),
+        headers: vec![],
+        body: None,
+    };
+    let mut plan = vec![];
+    if route.starts_with("remote.php/") {
+        match method {
+            "PROPFIND" | "SEARCH" => {
+                header(
+                    &mut req,
+                    "Depth",
+                    if name == "file.list" { "1" } else { "0" },
+                );
+                header(&mut req, "Content-Type", "application/xml; charset=utf-8");
+                req.body = Some(dav::query(name, user, args)?.into_bytes());
+            }
+            "MOVE" | "COPY" => {
+                header(
+                    &mut req,
+                    "Destination",
+                    &format!(
+                        "{base}/remote.php/dav/files/{user}/{}",
+                        path(text("destination"))?
+                    ),
+                );
+                header(
+                    &mut req,
+                    "Overwrite",
+                    if args["overwrite"] == true { "T" } else { "F" },
+                );
+            }
+            "PUT" => {
+                if args["parents"] == true {
+                    let mut url = format!("{base}/remote.php/dav/files/{user}");
+                    if let Some((parent, _)) = path(text("path"))?.rsplit_once('/') {
+                        for dir in parent.split('/') {
+                            url.push('/');
+                            url.push_str(dir);
+                            plan.push(HttpRequest {
+                                url: url.clone(),
+                                method: "MKCOL".into(),
+                                headers: vec![],
+                                body: None,
+                            });
+                        }
+                    }
+                }
+                if args["overwrite"] != true {
+                    header(&mut req, "If-None-Match", "*")
+                }
+                header(&mut req, "Content-Type", "application/octet-stream");
+                req.body = Some(if args["base64"] == true {
+                    STANDARD
+                        .decode(text("content"))
+                        .map_err(|_| invalid("Invalid Base64"))?
+                } else {
+                    text("content").as_bytes().to_vec()
+                });
+            }
+            _ => (),
+        }
+    } else {
+        header(&mut req, "OCS-APIRequest", "true");
+        header(&mut req, "Accept", "application/json");
+        let mut params = args["options"].as_object().cloned().unwrap_or_default();
+        for token in keys.split_whitespace() {
+            let key = token.trim_end_matches('?');
+            if key != "options"
+                && !route.split('/').any(|p| p.strip_prefix(':') == Some(key))
+                && !args[key].is_null()
+            {
+                params.insert(key.into(), args[key].clone());
+            }
+        }
+        if name.starts_with("share.") && method == "POST" {
+            params.insert(
+                "shareType".into(),
+                json!(match name {
+                    "share.user" => 0,
+                    "share.group" => 1,
+                    "share.email" => 4,
+                    _ => 3,
+                }),
+            );
+        }
+        if method == "GET" {
+            let query = params
+                .iter()
+                .map(|(k, v)| format!("{}={}", encode(k), encode(&scalar(v))))
+                .collect::<Vec<_>>()
+                .join("&");
+            if !query.is_empty() {
+                req.url.push('?');
+                req.url.push_str(&query)
+            }
+        } else if !params.is_empty() {
+            header(&mut req, "Content-Type", "application/json");
+            req.body = Some(Value::Object(params).to_string().into_bytes());
+        }
+    }
+    plan.push(req);
+    Ok(plan)
+}
+fn scalar(v: &Value) -> String {
+    v.as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| v.to_string())
+}
+pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
+    let status = res.status;
+    if name == "file.exists" && status == 404 {
+        return Ok(json!({"exists":false}));
+    }
+    if !(200..300).contains(&status) {
+        return Err(failed(&format!("{name}: HTTP {status}")));
+    }
+    if name == "file.exists" {
+        return Ok(json!({"exists":true}));
+    }
+    let etag = res
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("etag"))
+        .map(|(_, v)| v);
+    if name == "file.download" {
+        return Ok(json!({"base64":STANDARD.encode(res.body),"etag":etag}));
+    }
+    if status == 207 {
+        return dav::parse(&res.body);
+    }
+    if res.body.is_empty() {
+        return Ok(json!({"status":status,"etag":etag}));
+    }
+    let data: Value =
+        serde_json::from_slice(&res.body).map_err(|_| failed("Invalid Nextcloud JSON"))?;
+    if let Some(ocs) = data.get("ocs") {
+        if ocs["meta"]["status"] != "ok" {
+            return Err(failed("Nextcloud OCS operation failed"));
+        }
+        return Ok(ocs["data"].clone());
+    }
+    Ok(data)
+}

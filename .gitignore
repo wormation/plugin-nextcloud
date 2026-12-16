@@ -1,0 +1,5 @@
+/target/
+/.host-build/
+/plugin.wasm
+/*.wormation-plugin
+/SHA256SUMS

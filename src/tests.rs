@@ -1,0 +1,88 @@
+use super::*;
+fn config(mut c: Value) -> Value {
+    c["credential"] = json!({"url":"https://cloud.example/nc/","fields":{"username":"a@b"}});
+    c
+}
+fn response(status: u16, body: &[u8]) -> HttpResponse {
+    HttpResponse {
+        status,
+        body: body.into(),
+        headers: vec![],
+    }
+}
+#[test]
+fn upload_batch() {
+    let c = config(
+        json!({"operation":"file.upload","path":"{{file}}","content":"{{data}}","base64":true,"parents":true}),
+    );
+    let mut rows = [
+        json!({"file":"A b/c","data":"AP8="}),
+        json!({"file":"x","data":"AP8="}),
+    ];
+    let mut calls = vec![];
+    run(&c, &mut rows, |req| {
+        calls.push(req.url.clone());
+        if req.method == "MKCOL" {
+            return Ok(response(405, b""));
+        }
+        assert_eq!(req.body.as_deref(), Some(&[0, 255][..]));
+        assert!(req.headers.contains(&("If-None-Match".into(), "*".into())));
+        Ok(response(201, b""))
+    })
+    .unwrap();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(
+        calls[1],
+        "https://cloud.example/nc/remote.php/dav/files/a%40b/A%20b/c"
+    );
+    assert_eq!(
+        rows[1],
+        json!({"file":"x","data":"AP8=","nextcloud":{"status":201,"etag":null}})
+    );
+}
+#[test]
+fn preflight_before_delete() {
+    let c = config(json!({"operation":"file.delete","path":"{{p}}"}));
+    assert!(
+        run(
+            &c,
+            &mut [json!({"p":"ok"}), json!({"p":"../bad"})],
+            |_| panic!()
+        )
+        .is_err()
+    );
+}
+#[test]
+fn sharing() {
+    let c = config(
+        json!({"operation":"share.public","path":"/a","options":{"permissions":4},"shareWith":"stale"}),
+    );
+    let mut rows = [json!({})];
+    run(&c, &mut rows, |req| {
+        assert_eq!(
+            serde_json::from_slice::<Value>(req.body.as_ref().unwrap()).unwrap(),
+            json!({"path":"/a","permissions":4,"shareType":3})
+        );
+        Ok(response(
+            200,
+            br#"{"ocs":{"meta":{"status":"ok"},"data":{"id":7}}}"#,
+        ))
+    })
+    .unwrap();
+    assert_eq!(rows[0]["nextcloud"]["id"], 7);
+    assert!(
+        api::parse(
+            "share.get",
+            response(200, br#"{"ocs":{"meta":{"status":"failure"}}}"#)
+        )
+        .is_err()
+    );
+}
+#[test]
+fn dav_multistatus() {
+    let xml=br#"<multistatus xmlns="DAV:"><response><href>/x</href><propstat><prop><displayname>A &amp; B</displayname></prop><status>HTTP/1.1 200 OK</status></propstat><propstat><prop><displayname/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response></multistatus>"#;
+    assert_eq!(
+        dav::parse(xml).unwrap(),
+        json!([{"href":"/x","displayname":"A & B"}])
+    );
+}

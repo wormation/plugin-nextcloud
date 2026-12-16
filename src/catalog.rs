@@ -1,0 +1,209 @@
+use super::*;
+use std::collections::BTreeMap;
+
+// Operation, method, relative route, arguments (? marks optional).
+pub type Op = (&'static str, &'static str, &'static str, &'static str);
+pub const OPS: &[Op] = &[
+    ("system.status", "GET", "status.php", ""),
+    (
+        "system.capabilities",
+        "GET",
+        "ocs/v2.php/cloud/capabilities",
+        "",
+    ),
+    (
+        "file.list",
+        "PROPFIND",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    (
+        "file.info",
+        "PROPFIND",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    (
+        "file.exists",
+        "PROPFIND",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    ("file.quota", "PROPFIND", "remote.php/dav/files/:me/", ""),
+    ("file.search", "SEARCH", "remote.php/dav/", "search"),
+    (
+        "file.download",
+        "GET",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    (
+        "file.upload",
+        "PUT",
+        "remote.php/dav/files/:me/:path",
+        "path content base64? overwrite? parents?",
+    ),
+    (
+        "file.mkdir",
+        "MKCOL",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    (
+        "file.move",
+        "MOVE",
+        "remote.php/dav/files/:me/:path",
+        "path destination overwrite?",
+    ),
+    (
+        "file.copy",
+        "COPY",
+        "remote.php/dav/files/:me/:path",
+        "path destination overwrite?",
+    ),
+    (
+        "file.delete",
+        "DELETE",
+        "remote.php/dav/files/:me/:path",
+        "path",
+    ),
+    (
+        "share.public",
+        "POST",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "path options?",
+    ),
+    (
+        "share.user",
+        "POST",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "path shareWith options?",
+    ),
+    (
+        "share.group",
+        "POST",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "path shareWith options?",
+    ),
+    (
+        "share.email",
+        "POST",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "path shareWith options?",
+    ),
+    (
+        "share.list",
+        "GET",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares",
+        "options?",
+    ),
+    (
+        "share.get",
+        "GET",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares/:id",
+        "id",
+    ),
+    (
+        "share.update",
+        "PUT",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares/:id",
+        "id options",
+    ),
+    (
+        "share.delete",
+        "DELETE",
+        "ocs/v2.php/apps/files_sharing/api/v1/shares/:id",
+        "id",
+    ),
+];
+pub fn lookup(config: &Value) -> Result<Op> {
+    if !config.is_object() {
+        return Err(invalid("Expected config object"));
+    }
+    let name = config
+        .get("operation")
+        .map_or(Some("system.status"), Value::as_str);
+    OPS.iter()
+        .copied()
+        .find(|op| Some(op.0) == name)
+        .ok_or_else(|| invalid("Unknown operation"))
+}
+fn boolean(key: &str) -> bool {
+    matches!(key, "base64" | "overwrite" | "parents")
+}
+pub fn schema() -> String {
+    let mut groups = BTreeMap::<_, Vec<_>>::new();
+    let mut options = vec![];
+    for &(name, _, _, args) in OPS {
+        options.push(json!({"value":name,"label":name.replace('.', " · ")}));
+        for key in args.split_whitespace() {
+            groups
+                .entry(key.trim_end_matches('?'))
+                .or_default()
+                .push(name);
+        }
+    }
+    let mut fields = vec![
+        json!({"name":"operation","label":"Operation","type":"select","default":"system.status","options":options}),
+    ];
+    for (key, names) in groups {
+        let label = match key {
+            "options" => "Additional API parameters (JSON object)",
+            "parents" => "Create missing directories",
+            "base64" => "Decode Base64 input",
+            "content" => "Content or {{itemField}}",
+            _ => key,
+        };
+        let mut field =
+            json!({"name":key,"type":"string","label":label,"showIf":{"operation":names}});
+        if boolean(key) {
+            field["type"] = json!("boolean");
+            field["default"] = json!(false)
+        } else if matches!(key, "options" | "content") {
+            field["type"] = json!("text")
+        }
+        fields.push(field)
+    }
+    json!({"fields":fields}).to_string()
+}
+pub fn arguments(op: Op, cfg: &Value, row: &Value) -> Result<Value> {
+    let mut out = json!({});
+    for token in op.3.split_whitespace() {
+        let key = token.trim_end_matches('?');
+        let mut val = cfg[key].clone();
+        if let Some(field) = val
+            .as_str()
+            .and_then(|s| s.strip_prefix("{{"))
+            .and_then(|s| s.strip_suffix("}}"))
+        {
+            val = row
+                .get(field.trim())
+                .ok_or_else(|| invalid(&format!("Missing item field for {key}")))?
+                .clone();
+        }
+        if val.is_null() || val == "" {
+            if token.ends_with('?') {
+                continue;
+            }
+            return Err(invalid(&format!("Missing {key}")));
+        }
+        if key == "options" {
+            if let Some(s) = val.as_str() {
+                val = serde_json::from_str(s).map_err(|_| invalid("Invalid options JSON"))?
+            }
+            if !val.is_object() {
+                return Err(invalid("Expected options object"));
+            }
+        } else if boolean(key) {
+            if !val.is_boolean() {
+                return Err(invalid("Expected boolean"));
+            }
+        } else if val.is_number() {
+            val = json!(val.to_string())
+        } else if !val.is_string() {
+            return Err(invalid(&format!("Expected text for {key}")));
+        }
+        out[key] = val;
+    }
+    Ok(out)
+}

@@ -1,0 +1,26 @@
+id = "nextcloud"
+version = "0.1.0"
+kinds = ["nextcloud.api"]
+hosts = []
+hosts_from_credentials = true
+icon = "plugin:nextcloud"
+
+[icons]
+nextcloud = "assets/nextcloud.svg"
+
+[[credential_types]]
+id = "account"
+label = "Nextcloud"
+expose = true
+test_path = "/ocs/v2.php/cloud/user"
+service_url = { label = "Nextcloud URL", path = true, placeholder = "https://cloud.example.org" }
+fields = [
+  { name = "username", label = "Nextcloud user ID", secret = false },
+  { name = "password", label = "App password", secret = true }
+]
+auth = { kind = "basic", username = "username", password = "password" }
+
+[[credential_bindings]]
+type = "account"
+kinds = ["nextcloud.api"]
+required = true
