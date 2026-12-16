@@ -52,12 +52,23 @@ pub fn plan(
     };
     let mut plan = vec![];
     if route.starts_with("remote.php/") {
+        if matches!(method, "PUT" | "DELETE") && !name.starts_with("file.") {
+            if name.ends_with(".create") {
+                header(&mut req, "If-None-Match", "*")
+            } else {
+                header(&mut req, "If-Match", args["etag"].as_str().unwrap_or("*"))
+            }
+        }
         match method {
-            "PROPFIND" | "SEARCH" => {
+            "PROPFIND" | "SEARCH" | "REPORT" => {
                 header(
                     &mut req,
                     "Depth",
-                    if name == "file.list" { "1" } else { "0" },
+                    if name == "file.list" || !name.starts_with("file.") {
+                        "1"
+                    } else {
+                        "0"
+                    },
                 );
                 header(&mut req, "Content-Type", "application/xml; charset=utf-8");
                 req.body = Some(dav::query(name, user, args)?.into_bytes());
@@ -75,6 +86,33 @@ pub fn plan(
                     &mut req,
                     "Overwrite",
                     if args["overwrite"] == true { "T" } else { "F" },
+                );
+            }
+            "PUT" if name != "file.upload" => {
+                let contact = name.starts_with("contact.");
+                let kind = if contact {
+                    "BEGIN:VCARD"
+                } else if name.starts_with("task.") {
+                    "BEGIN:VTODO"
+                } else {
+                    "BEGIN:VEVENT"
+                };
+                let content = text("content");
+                if !content.lines().any(|line| line == kind) {
+                    return Err(invalid("Expected matching vCard or iCalendar content"));
+                }
+                header(
+                    &mut req,
+                    "Content-Type",
+                    if contact {
+                        "text/vcard; charset=utf-8"
+                    } else {
+                        "text/calendar; charset=utf-8"
+                    },
+                );
+                req.body = Some(
+                    format!("{}\r\n", content.lines().collect::<Vec<_>>().join("\r\n"))
+                        .into_bytes(),
                 );
             }
             "PUT" => {
@@ -181,7 +219,22 @@ pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
         return Ok(json!({"base64":STANDARD.encode(res.body),"etag":etag}));
     }
     if status == 207 {
-        return dav::parse(&res.body);
+        let mut data = dav::parse(&res.body)?;
+        if name == "task.lists"
+            && let Some(items) = data.as_array_mut()
+        {
+            items.retain(|i| {
+                i["supported-calendar-component-set"]
+                    .as_array()
+                    .is_some_and(|a| a.iter().any(|c| c == "VTODO"))
+            })
+        }
+        return Ok(data);
+    }
+    if matches!(name, "event.get" | "task.get" | "contact.get") {
+        return Ok(
+            json!({"content":std::str::from_utf8(&res.body).map_err(|_|failed("Invalid UTF-8"))?,"etag":etag}),
+        );
     }
     if res.body.is_empty() {
         return Ok(json!({"status":status,"etag":etag}));

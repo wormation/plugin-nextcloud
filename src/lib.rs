@@ -77,14 +77,22 @@ fn run(
         let args = catalog::arguments(op, config, row)?;
         requests.push(api::plan(op, base, &user, &args)?);
     }
-    if requests.iter().map(Vec::len).sum::<usize>() > 16 {
+    let extra = if op.0 == "task.complete" {
+        rows.len()
+    } else {
+        0
+    };
+    if requests.iter().map(Vec::len).sum::<usize>() + extra > 16 {
         return Err(invalid("Split batch: maximum 16 requests"));
     }
     for (row, plan) in rows.iter_mut().zip(requests) {
         for req in plan {
-            let response = send(&req)?;
+            let mut response = send(&req)?;
             if req.method == "MKCOL" && op.0 == "file.upload" && response.status == 405 {
                 continue;
+            }
+            if op.0 == "task.complete" && response.status == 200 {
+                response = send(&dav::complete(req, response)?)?;
             }
             row["nextcloud"] = api::parse(op.0, response)?;
         }

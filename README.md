@@ -27,3 +27,11 @@ Provisioning uses `user.*` and `group.*`. Use `user.current` to verify access.
 For `user.create` provide a user ID and options like `{"email":"ada@example.org"}`.
 Use `user.update` for a single key/value change. Group membership requires
 `userid` and `groupid`. Provisioning requires appropriate admin rights.
+
+Use `calendar.list`, `task.lists` or `addressbook.list` to find the decoded
+collection slug (e.g. `personal`). Supply `filename` including `.ics` or
+`.vcf`. Create/update accepts full iCalendar or vCard text; GET returns
+`content` and `etag`. Updates replace the entire resource; supply its ETag
+for concurrent edits. `task.complete` performs a conditional read/modify/write
+for one VTODO. `event.list` accepts a UTC range such as `20270101T000000Z`
+to `20270201T000000Z`. `contact.search` matches names or email addresses.

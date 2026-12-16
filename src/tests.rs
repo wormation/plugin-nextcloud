@@ -1,5 +1,39 @@
 use super::*;
 #[test]
+fn complete_preserves_alarm_and_checks_version() {
+    let c = config(json!({"operation":"task.complete","collection":"personal","filename":"x.ics"}));
+    let mut methods = vec![];
+    run(&c,&mut [json!({})],|req|{
+methods.push(req.method.clone());
+if req.method=="GET"{
+let mut r=response(200,b"BEGIN:VCALENDAR\nBEGIN:VTODO\nSTATUS:NEEDS-ACTION\nBEGIN:VALARM\nACTION:DISPLAY\nEND:VALARM\nEND:VTODO\nEND:VCALENDAR");
+r.headers.push(("ETag".into(),"\"a\"".into()));
+return Ok(r)
+}
+assert!(req.headers.contains(&("If-Match".into(),"\"a\"".into())));
+let s=std::str::from_utf8(req.body.as_ref().unwrap()).unwrap();
+assert!(s.contains("END:VALARM\r\nSTATUS:COMPLETED"));
+assert!(!s.contains("NEEDS-ACTION"));
+Ok(response(204,b""))
+}).unwrap();
+    assert_eq!(methods, ["GET", "PUT"]);
+}
+#[test]
+fn reports() {
+    for (name, args, tag) in [
+        (
+            "event.list",
+            json!({"start":"20270101T000000Z","end":"20270201T000000Z"}),
+            "time-range",
+        ),
+        ("contact.search", json!({"search":"A&B<"}), "text-match"),
+    ] {
+        let xml = dav::query(name, "u", &args).unwrap();
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        assert!(doc.descendants().any(|n| n.has_tag_name(tag)));
+    }
+}
+#[test]
 fn group_membership() {
     let c = config(json!({"operation":"group.remove","userid":"a+b","groupid":"team"}));
     run(&c, &mut [json!({})], |req| {

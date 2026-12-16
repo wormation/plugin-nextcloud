@@ -5,6 +5,126 @@ pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 // Operation, method, relative route, arguments (? marks optional).
 pub type Op = (&'static str, &'static str, &'static str, &'static str);
 pub const OPS: &[Op] = &[
+    (
+        "calendar.list",
+        "PROPFIND",
+        "remote.php/dav/calendars/:me/",
+        "",
+    ),
+    (
+        "event.list",
+        "REPORT",
+        "remote.php/dav/calendars/:me/:collection/",
+        "collection start? end?",
+    ),
+    (
+        "event.get",
+        "GET",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename",
+    ),
+    (
+        "event.create",
+        "PUT",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename content",
+    ),
+    (
+        "event.update",
+        "PUT",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename content etag?",
+    ),
+    (
+        "event.delete",
+        "DELETE",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename etag?",
+    ),
+    (
+        "task.lists",
+        "PROPFIND",
+        "remote.php/dav/calendars/:me/",
+        "",
+    ),
+    (
+        "task.list",
+        "REPORT",
+        "remote.php/dav/calendars/:me/:collection/",
+        "collection",
+    ),
+    (
+        "task.get",
+        "GET",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename",
+    ),
+    (
+        "task.create",
+        "PUT",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename content",
+    ),
+    (
+        "task.update",
+        "PUT",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename content etag?",
+    ),
+    (
+        "task.complete",
+        "GET",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename",
+    ),
+    (
+        "task.delete",
+        "DELETE",
+        "remote.php/dav/calendars/:me/:collection/:filename",
+        "collection filename etag?",
+    ),
+    (
+        "addressbook.list",
+        "PROPFIND",
+        "remote.php/dav/addressbooks/users/:me/",
+        "",
+    ),
+    (
+        "contact.list",
+        "REPORT",
+        "remote.php/dav/addressbooks/users/:me/:collection/",
+        "collection",
+    ),
+    (
+        "contact.search",
+        "REPORT",
+        "remote.php/dav/addressbooks/users/:me/:collection/",
+        "collection search",
+    ),
+    (
+        "contact.get",
+        "GET",
+        "remote.php/dav/addressbooks/users/:me/:collection/:filename",
+        "collection filename",
+    ),
+    (
+        "contact.create",
+        "PUT",
+        "remote.php/dav/addressbooks/users/:me/:collection/:filename",
+        "collection filename content",
+    ),
+    (
+        "contact.update",
+        "PUT",
+        "remote.php/dav/addressbooks/users/:me/:collection/:filename",
+        "collection filename content etag?",
+    ),
+    (
+        "contact.delete",
+        "DELETE",
+        "remote.php/dav/addressbooks/users/:me/:collection/:filename",
+        "collection filename etag?",
+    ),
     ("user.current", "GET", "ocs/v2.php/cloud/user", ""),
     ("user.list", "GET", "ocs/v2.php/cloud/users", "options?"),
     (
