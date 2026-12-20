@@ -15,19 +15,22 @@ with tempfile.TemporaryDirectory() as work:
     items.write_text(json.dumps([
         {"source": 1, "previous": [{"href": "a"}], "nextcloud": [{"href": "b"}]},
         {"source": 2, "previous": [], "nextcloud": [{"href": "c"}]},
+        {"source": 3, "previous": [{"href": "d"}], "nextcloud": []},
     ]))
     expected = [
         {"source": 1, "change": "created", "nextcloud": {"href": "b"}},
         {"source": 1, "change": "deleted", "nextcloud": {"href": "a"}},
         {"source": 2, "change": "created", "nextcloud": {"href": "c"}},
+        {"source": 3, "change": "deleted", "nextcloud": {"href": "d"}},
     ]
     for artifact in ("plugin.wasm", bundle):
         for kind, settings, result in [
             ("changes", None, expected),
-            ("changes", {"change": "deleted"}, expected[1:2]),
+            ("changes", {"change": "deleted"}, [expected[1], expected[3]]),
             ("changes", {"change": "bad"}, "Invalid change filter"),
             ("api", None, "Select a Nextcloud credential"),
             ("api", {"operation": "bad"}, "Unknown operation"),
+            ("api", {"keepInputAndSnapshot": "false"}, "Expected boolean keepInputAndSnapshot"),
         ]:
             cmd = [*cli, "test", artifact, "--items", items, "--kind", f"nextcloud.{kind}"]
             if settings is not None:
@@ -40,4 +43,4 @@ with tempfile.TemporaryDirectory() as work:
                 assert run.returncode == 0, run
                 raw = run.stdout[run.stdout.index("{"):]
                 assert json.loads(raw) == {"main": result}, raw
-        print(f"{Path(artifact).name}: 5 host checks passed")
+        print(f"{Path(artifact).name}: 6 host checks passed")

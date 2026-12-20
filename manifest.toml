@@ -1,5 +1,5 @@
 id = "nextcloud"
-version = "1.0.1"
+version = "2.0.0"
 kinds = ["nextcloud.api", "nextcloud.changes"]
 hosts = []
 hosts_from_credentials = true

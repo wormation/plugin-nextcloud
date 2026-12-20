@@ -1,5 +1,11 @@
 # Changelog
 
+- **2.0.0** — Breaking: `nextcloud.api` returns direct records and splits lists.
+  Use `{{ $json.base64 }}` for downloads. Enable **Keep input and snapshot**
+  for 1.x mappings and polling with `nextcloud.changes`, including empty lists.
+  API output is limited to 100,000 items and 16 MiB per execution. OCS replies
+  missing `data` fail validation. Upgrade to SDK 0.3.0 with WIT 0.2.0.
+
 - **1.0.1** — Move Nextcloud and Nextcloud Changes to the Integrations palette.
 
 - **1.0.0** — First stable bundle. Two node kinds, 77 API operations,

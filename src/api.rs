@@ -120,6 +120,9 @@ pub fn plan(
                     let mut url = format!("{base}/remote.php/dav/files/{user}");
                     if let Some((parent, _)) = path(text("path"))?.rsplit_once('/') {
                         for dir in parent.split('/') {
+                            if plan.len() >= MAX_REQUESTS - 1 {
+                                return Err(invalid("Split batch: maximum 16 requests"));
+                            }
                             url.push('/');
                             url.push_str(dir);
                             plan.push(HttpRequest {
@@ -263,20 +266,23 @@ pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
     if res.body.is_empty() {
         return Ok(json!({"status":status,"etag":etag}));
     }
-    let data: Value =
+    let mut data: Value =
         serde_json::from_slice(&res.body).map_err(|_| failed("Invalid Nextcloud JSON"))?;
     if name == "deck.cards" {
         return data
-            .get("cards")
+            .get_mut("cards")
             .filter(|a| a.is_array())
-            .cloned()
+            .map(Value::take)
             .ok_or_else(|| failed("Missing cards in stack"));
     }
-    if let Some(ocs) = data.get("ocs") {
+    if let Some(ocs) = data.get_mut("ocs") {
         if ocs["meta"]["status"] != "ok" {
             return Err(failed("Nextcloud OCS operation failed"));
         }
-        return Ok(ocs["data"].clone());
+        return ocs
+            .get_mut("data")
+            .map(Value::take)
+            .ok_or_else(|| failed("Missing Nextcloud OCS data"));
     }
     Ok(data)
 }

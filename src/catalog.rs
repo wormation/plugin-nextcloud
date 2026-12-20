@@ -508,6 +508,11 @@ pub fn schema() -> String {
         }
         fields.push(field)
     }
+    fields.push(
+        json!({"name":"keepInputAndSnapshot","label":"Keep input and snapshot",
+               "type":"boolean","widget":"checkbox","default":false,"runtimeExpression":false,
+               "description":"Keep each input with the complete result in nextcloud, including empty lists. Enable for Nextcloud Changes."}),
+    );
     json!({"fields":fields}).to_string()
 }
 pub fn arguments(op: Op, cfg: &Value, row: &Value) -> Result<Value> {
