@@ -1,5 +1,6 @@
 use super::*;
 use std::collections::BTreeMap;
+use wormation_plugin_sdk::forms::{Field, dependent_option, option};
 pub const METHODS: &[&str] = &["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 // Operation, method, relative route, arguments (? marks optional).
@@ -438,31 +439,105 @@ pub const OPS: &[Op] = &[
         "id",
     ),
 ];
-pub fn lookup(config: &Value) -> Result<Op> {
-    if !config.is_object() {
-        return Err(invalid("Expected config object"));
-    }
-    let name = config
-        .get("operation")
-        .map_or(Some("system.status"), Value::as_str);
+pub fn route(name: &str) -> Result<Op> {
     OPS.iter()
         .copied()
-        .find(|op| Some(op.0) == name)
+        .find(|op| op.0 == name)
         .ok_or_else(|| invalid("Unknown operation"))
+}
+pub fn literal(cfg: &Value, key: &str) -> Result<()> {
+    if cfg["$expressions"].get(key).is_some() {
+        return Err(invalid(&format!("Expected literal {key}")));
+    }
+    Ok(())
+}
+pub fn flag(cfg: &Value, key: &str) -> Result<bool> {
+    literal(cfg, key)?;
+    cfg.get(key)
+        .map_or(Some(false), Value::as_bool)
+        .ok_or_else(|| invalid(&format!("Expected boolean {key}")))
+}
+pub fn selection(cfg: &Value, api: bool) -> Result<&str> {
+    literal(cfg, "resource")?;
+    literal(cfg, "operation")?;
+    let name = cfg
+        .get("operation")
+        .map_or(api.then_some("system.status"), Value::as_str)
+        .ok_or_else(|| invalid("Choose an operation"))?;
+    let (resource, _) = name
+        .split_once('.')
+        .ok_or_else(|| invalid("Unknown operation"))?;
+    if cfg
+        .get("resource")
+        .map_or(api.then_some("system"), Value::as_str)
+        != Some(resource)
+    {
+        return Err(invalid("Choose a valid operation for this resource"));
+    }
+    Ok(name)
+}
+fn destructive(op: Op) -> bool {
+    op.1 == "DELETE" || op.0 == "user.disable"
+}
+pub fn lookup(cfg: &Value) -> Result<Op> {
+    let op = route(selection(cfg, true)?)?;
+    if destructive(op) && !flag(cfg, "confirm")? {
+        return Err(invalid(&format!("Confirm {} for all input items", op.0)));
+    }
+    if op.0 == "system.request" {
+        literal(cfg, "method")?;
+        if cfg["method"] == "DELETE" && !flag(cfg, "confirmDelete")? {
+            return Err(invalid("Confirm the custom DELETE request"));
+        }
+    }
+    Ok(op)
+}
+
+fn title(s: &str) -> String {
+    format!("{}{}", s[..1].to_uppercase(), &s[1..])
+}
+pub fn selectors(actions: impl Iterator<Item = (&'static str, String)>, api: bool) -> Vec<Value> {
+    let mut groups = BTreeMap::new();
+    let mut choices = Vec::new();
+    for (name, label) in actions {
+        let (prefix, _) = name.split_once('.').unwrap();
+        groups
+            .entry(prefix)
+            .or_insert_with(|| option(prefix, &title(prefix)));
+        choices.push(dependent_option(name, &label, &[prefix], &[]));
+    }
+    let mut resource = Field::resource(groups.into_values().collect())
+        .description("Choose an area of Nextcloud to filter the operations below.")
+        .required(true)
+        .searchable();
+    let mut operation = Field::operation(choices)
+        .description(if api {
+            "Runs once per input. Use Nextcloud Download for binary files. Deck pickers use Basic; Talk and directory pickers use Bearer."
+        } else {
+            "Read once per input. Use Basic for Deck pickers or Bearer for Talk pickers."
+        })
+        .required(true)
+        .depends_on("resource")
+        .searchable();
+    if api {
+        resource = resource.default_value("system");
+        operation = operation.default_value("system.status");
+    }
+    vec![resource.render(), operation.render()]
 }
 fn boolean(key: &str) -> bool {
     matches!(key, "base64" | "overwrite" | "parents")
 }
 pub fn schema() -> String {
     let mut groups = BTreeMap::<_, Vec<_>>::new();
-    let mut options = vec![];
     let mut ops = OPS.to_vec();
     ops.sort_by_key(|op| op.0);
+    let mut fields = selectors(
+        ops.iter()
+            .map(|op| (op.0, title(op.0.split_once('.').unwrap().1))),
+        true,
+    );
     for (name, _, _, args) in ops {
-        let (resource, action) = name.split_once('.').unwrap();
-        let title = |s: &str| format!("{}{}", s[..1].to_uppercase(), &s[1..]);
-        options
-            .push(json!({"value":name,"label":format!("{} · {}",title(resource),title(action))}));
         for key in args.split_whitespace() {
             groups
                 .entry(key.trim_end_matches('?'))
@@ -470,28 +545,162 @@ pub fn schema() -> String {
                 .push(name);
         }
     }
-    let mut fields = vec![
-        json!({"name":"operation","label":"Operation","type":"select","default":"system.status","options":options}),
-    ];
+    let mut groups: Vec<_> = groups.into_iter().collect();
+    groups.sort_by_key(|(key, _)| match *key {
+        "method" | "board" | "path" | "collection" | "token" => 0,
+        "stack" | "filename" | "userid" => 1,
+        "base64" | "parents" | "overwrite" | "etag" | "start" | "end" => 3,
+        "options" => 4,
+        _ => 2,
+    });
     for (key, names) in groups {
-        let label = match key {
-            "options" => "Additional API parameters (JSON object)",
-            "parents" => "Create missing directories",
-            "base64" => "Decode Base64 input",
-            "content" => "Content or {{itemField}}",
-            "stackId" => "Destination stack ID",
-            "token" => "Room token",
-            "etag" => "ETag (optional)",
-            "shareWith" => "Recipient or room token",
-            "uri" => "Webhook callback URL",
-            "endpoint" => "Relative API path",
-            "start" => "Start (UTC, YYYYMMDDTHHMMSSZ)",
-            "end" => "End (UTC, YYYYMMDDTHHMMSSZ)",
-            _ => key,
+        let (label, help) = match key {
+            "options" => (
+                "Additional API parameters (JSON object)",
+                "GET query or write body. Required for user creation, share and card updates. Example: {\"permissions\":1}. Never include secrets.",
+            ),
+            "parents" => (
+                "Create missing directories",
+                "Each parent folder costs one extra request in the 16-request budget.",
+            ),
+            "base64" => (
+                "Decode Base64 input",
+                "Enable for encoded content. Leave off for plain text.",
+            ),
+            "overwrite" => (
+                "Overwrite existing file",
+                "Allow replacement at the destination for every input.",
+            ),
+            "content" => (
+                "Content",
+                "File data or a complete iCalendar (.ics) or vCard (.vcf) document. Updates replace the entire document.",
+            ),
+            "board" => (
+                "Board ID",
+                "Choose a Deck board or map its numeric id from List boards.",
+            ),
+            "stack" => (
+                "Stack ID",
+                "Choose the current stack on the selected board.",
+            ),
+            "stackId" => (
+                "Destination stack ID",
+                "Choose the target stack on the same board.",
+            ),
+            "card" => (
+                "Card ID",
+                "Choose a card from the current stack or map its id.",
+            ),
+            "order" => (
+                "Card position",
+                "Zero-based position in the destination stack. Use 0 for first.",
+            ),
+            "title" => ("Card title", "Enter the name to display on the new card."),
+            "token" => (
+                "Room token",
+                "Choose a Talk room or map token from Talk → Rooms.",
+            ),
+            "roomType" => (
+                "Room type",
+                "1 for direct chat, 2 for a group or 3 for public. Set invite or roomName in the JSON options.",
+            ),
+            "message" => (
+                "Message",
+                "Text sent to the selected Talk room for each input.",
+            ),
+            "attendeeId" => (
+                "Attendee ID",
+                "Choose a participant in this room. Use attendeeId from Talk → Participants.",
+            ),
+            "newParticipant" => (
+                "New participant",
+                "Choose a Nextcloud user ID. For other sources set source in the JSON options.",
+            ),
+            "userid" => (
+                "User ID",
+                "Use the login ID. For Create enter a new ID and provide email in options. Some servers require interactive confirmation.",
+            ),
+            "userId" => (
+                "Assignee ID",
+                "Enter the Nextcloud user ID of a board member. Directory search requires a Bearer account with access.",
+            ),
+            "groupid" => (
+                "Group ID",
+                "Use the group identifier. Enter a new one for Create.",
+            ),
+            "key" => (
+                "Account property",
+                "One editable property, such as displayname or email.",
+            ),
+            "value" => (
+                "New value",
+                "Replacement for the selected property. Do not enter a password.",
+            ),
+            "id" => (
+                "Record ID",
+                "Use id from Share or Webhook → List, or notification_id from Notification → List.",
+            ),
+            "etag" => (
+                "ETag (optional)",
+                "Map the quoted ETag from a read to prevent changing a newer revision.",
+            ),
+            "shareWith" => (
+                "Recipient or room token",
+                "Use a user ID, group ID or email for sharing. For Talk use the room token.",
+            ),
+            "uri" => (
+                "Webhook callback URL",
+                "HTTPS URL of the receiving webhook. Avoid secrets in the URL.",
+            ),
+            "event" => (
+                "Event class",
+                "Fully qualified Nextcloud event, e.g. OCP\\Files\\Events\\Node\\NodeCreatedEvent.",
+            ),
+            "endpoint" => (
+                "Relative API path",
+                "Decoded path under the connection URL, e.g. ocs/v2.php/cloud/users. Put query parameters in options.",
+            ),
+            "method" => (
+                "HTTP method",
+                "GET reads data. Other methods may change data for every input.",
+            ),
+            "path" => (
+                "Path",
+                "Decoded path from Files, e.g. /Invoices/report.pdf. Use / to list the root.",
+            ),
+            "destination" => (
+                "Destination path",
+                "Full decoded target path including the new name, e.g. /Archive/report.pdf.",
+            ),
+            "collection" => (
+                "Collection slug",
+                "Use the decoded last segment of href from Calendar → List, Task → Lists or Addressbook → List, e.g. personal.",
+            ),
+            "filename" => (
+                "File name",
+                "One decoded name from the collection, including .ics or .vcf. Use a new name for Create.",
+            ),
+            "search" => (
+                "Search text",
+                "Enter part of a file name, contact name or email address.",
+            ),
+            "start" => (
+                "Start (UTC)",
+                "Optional range start, e.g. 20270101T000000Z.",
+            ),
+            "end" => ("End (UTC)", "Optional range end, e.g. 20270201T000000Z."),
+            _ => unreachable!("missing field help for {key}"),
         };
-        let mut field =
-            json!({"name":key,"type":"string","label":label,"showIf":{"operation":names}});
+        let mut field = json!({"name":key,"type":"string","label":label,"description":help,"showIf":{"operation":names}});
+        // Options are mandatory only for some actions. Validate those in arguments().
+        if !matches!(key, "options" | "etag" | "start" | "end") && !boolean(key) {
+            field["required"] = json!(true);
+        }
         if key == "method" {
+            // Leaving the custom operation resets DELETE to GET. Selecting
+            // DELETE again also clears its method-specific confirmation.
+            field["confirmationFor"] = json!("operation");
+            field["runtimeExpression"] = json!(false);
             field["type"] = json!("select");
             field["default"] = json!("GET");
             field["options"] = json!(
@@ -501,38 +710,64 @@ pub fn schema() -> String {
                     .collect::<Vec<_>>()
             );
         } else if boolean(key) {
+            field["runtimeExpression"] = json!(false);
             field["type"] = json!("boolean");
             field["default"] = json!(false)
-        } else if matches!(key, "options" | "content") {
-            field["type"] = json!("text")
+        } else {
+            field["expression"] = json!(true);
+            if key == "options" {
+                field["type"] = json!("code");
+                field["jsonTemplate"] = json!(true);
+            } else if key == "content" {
+                field["type"] = json!("text");
+            }
         }
         fields.push(field)
     }
+    let destructive: Vec<_> = OPS
+        .iter()
+        .filter(|op| destructive(**op))
+        .map(|op| op.0)
+        .collect();
+    fields.push(
+        json!({"name":"confirm","label":"Confirm this action for every input item",
+        "description":"Review the selected targets before enabling. Earlier changes cannot be rolled back.",
+        "type":"boolean","runtimeExpression":false,"default":false,"confirmationFor":"operation",
+        "showIf":{"operation":destructive}}),
+    );
+    fields.push(
+        json!({"name":"confirmDelete","label":"Confirm DELETE for every input item",
+        "description":"Check the path and all mapped values before enabling deletion.",
+        "type":"boolean","runtimeExpression":false,"default":false,"confirmationFor":"method",
+        "showIf":{"operation":["system.request"],"method":["DELETE"]}}),
+    );
     fields.push(
         json!({"name":"keepInputAndSnapshot","label":"Keep input and snapshot",
                "type":"boolean","widget":"checkbox","default":false,"runtimeExpression":false,
                "description":"Keep each input with the complete result in nextcloud, including empty lists. Enable for Nextcloud Changes."}),
     );
-    json!({"fields":fields}).to_string()
+    json!({"fields":fields,"lookups":pickers::api()}).to_string()
 }
-pub fn arguments(op: Op, cfg: &Value, row: &Value) -> Result<Value> {
+pub fn arguments(
+    op: Op,
+    cfg: &Value,
+    source: &Source,
+    runtime: &mut impl Runtime,
+) -> Result<Value> {
     let mut out = json!({});
     for token in op.3.split_whitespace() {
         let key = token.trim_end_matches('?');
-        let mut val = cfg[key].clone();
-        if key == "method" && val.is_null() {
-            val = json!("GET")
+        if boolean(key) {
+            out[key] = json!(flag(cfg, key)?);
+            continue;
         }
-        if let Some(field) = val
-            .as_str()
-            .and_then(|s| s.strip_prefix("{{"))
-            .and_then(|s| s.strip_suffix("}}"))
-        {
-            val = row
-                .get(field.trim())
-                .ok_or_else(|| invalid(&format!("Missing item field for {key}")))?
-                .clone();
-        }
+        let mut val = if key == "method" {
+            cfg.get(key).cloned().unwrap_or(json!("GET"))
+        } else if cfg[key].is_null() || cfg[key] == "" {
+            Value::Null
+        } else {
+            runtime.render(key, source)?
+        };
         if val.is_null() || val == "" {
             if token.ends_with('?') {
                 continue;
@@ -545,10 +780,6 @@ pub fn arguments(op: Op, cfg: &Value, row: &Value) -> Result<Value> {
             }
             if !val.is_object() {
                 return Err(invalid("Expected options object"));
-            }
-        } else if boolean(key) {
-            if !val.is_boolean() {
-                return Err(invalid("Expected boolean"));
             }
         } else if val.is_number() {
             val = json!(val.to_string())

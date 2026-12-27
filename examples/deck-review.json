@@ -1,0 +1,19 @@
+[
+  {
+    "name": "Read the work queue",
+    "kind": "nextcloud.api",
+    "config": {"resource":"deck","operation":"deck.cards","board":"1","stack":"2"}
+  },
+  {
+    "name": "Keep card details",
+    "kind": "core.set",
+    "config": {
+      "keepOnlySet":true,
+      "assignments":[
+        {"name":"Card","value":"{{ $json.title }}"},
+        {"name":"ID","value":"{{ $json.id }}"},
+        {"name":"Position","value":"{{ $json.order }}"}
+      ]
+    }
+  }
+]

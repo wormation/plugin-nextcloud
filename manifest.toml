@@ -1,6 +1,7 @@
 id = "nextcloud"
-version = "2.0.0"
-kinds = ["nextcloud.api", "nextcloud.changes"]
+version = "3.0.0"
+protocol = "0.3.0"
+kinds = ["nextcloud.api", "nextcloud.changes", "nextcloud.read", "nextcloud.download"]
 hosts = []
 hosts_from_credentials = true
 icon = "plugin:nextcloud"
@@ -8,19 +9,59 @@ icon = "plugin:nextcloud"
 [icons]
 nextcloud = "assets/nextcloud.svg"
 
+[execution."nextcloud.api"]
+automatic_retry = false
+requires = [
+  "http", "expressions", "dependent-choices",
+  "choices:board", "choices:stack", "choices:stackId", "choices:card",
+  "choices:token", "choices:attendeeId", "choices:roomRecipient",
+  "choices:userid", "choices:groupid", "choices:userId", "choices:newParticipant",
+  "choices:userRecipient", "choices:groupRecipient", "choices:notification",
+]
+
+[execution."nextcloud.changes"]
+automatic_retry = false
+requires = []
+
+[execution."nextcloud.read"]
+automatic_retry = false
+requires = ["http", "expressions", "batch", "paged-reads", "dependent-choices",
+            "choices:board", "choices:boardName", "choices:stackName", "choices:roomName"]
+
+[execution."nextcloud.download"]
+automatic_retry = false
+requires = ["binary-download", "expressions", "download-envelope"]
+
 [[credential_types]]
 id = "account"
-label = "Nextcloud"
+label = "Nextcloud Basic (Deck pickers)"
 expose = true
-test_path = "/ocs/v2.php/cloud/user"
-service_url = { label = "Nextcloud URL", path = true, placeholder = "https://cloud.example.org" }
+test_path = "/remote.php/dav/"
+service_url = { label = "Nextcloud URL", path = true, placeholder = "https://cloud.example.org", description = "Include any installation subfolder. Leave off /remote.php/dav." }
 fields = [
-  { name = "username", label = "Nextcloud user ID", secret = false },
-  { name = "password", label = "App password", secret = true }
+  { name = "username", label = "Nextcloud user ID", secret = false, description = "Use the account ID shown in your WebDAV URL." },
+  { name = "password", label = "App password", secret = true, description = "Generate one in Personal settings → Security." }
 ]
 auth = { kind = "basic", username = "username", password = "password" }
 
+[[credential_types]]
+id = "token"
+label = "Nextcloud Bearer (Talk and directory pickers)"
+expose = true
+test_path = "/ocs/v2.php/cloud/user"
+service_url = { label = "Nextcloud URL", path = true, placeholder = "https://cloud.example.org", description = "Include any installation subfolder. Leave off /ocs/v2.php." }
+fields = [
+  { name = "password", label = "App password", secret = true, description = "Generate one in Personal settings → Security. Omit the Bearer prefix." },
+  { name = "username", label = "Nextcloud user ID", secret = false, description = "Used in DAV paths. Enter the ID returned by User → Current for this app password." }
+]
+auth = { kind = "bearer", token = "password" }
+
 [[credential_bindings]]
 type = "account"
-kinds = ["nextcloud.api"]
+kinds = ["nextcloud.api", "nextcloud.read", "nextcloud.download"]
+required = true
+
+[[credential_bindings]]
+type = "token"
+kinds = ["nextcloud.api", "nextcloud.read", "nextcloud.download"]
 required = true

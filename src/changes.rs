@@ -3,6 +3,8 @@ use std::collections::BTreeMap;
 
 pub fn descriptor() -> Descriptor {
     Descriptor {
+        automatic_retry: false,
+        requires: vec![],
         kind: "nextcloud.changes".into(),
         display_name: "Nextcloud Changes".into(),
         category: "Integrations".into(),
@@ -12,10 +14,12 @@ pub fn descriptor() -> Descriptor {
         outputs: vec!["main".into()],
         dynamic_outputs: false,
         config_schema: json!({"fields":[
-            {"name":"key","type":"string","label":"Identity field","default":"href"},
+            {"name":"key","type":"string","label":"Identity field","default":"href",
+             "description":"Unique field in both previous and nextcloud arrays. Use href for DAV or id for shares."},
             {"name":"change","type":"select","label":"Emit","default":"all","options":[
                 {"value":"all","label":"All changes"},{"value":"created","label":"Created"},
-                {"value":"updated","label":"Updated"},{"value":"deleted","label":"Deleted"}]}
+                {"value":"updated","label":"Updated"},{"value":"deleted","label":"Deleted"}],
+             "description":"Compare complete snapshots. A missing page can be mistaken for deletions."}
         ]})
         .to_string(),
     }
@@ -35,7 +39,7 @@ fn index(snapshot: Value, key: &str) -> Result<BTreeMap<String, Value>> {
     }
     Ok(result)
 }
-pub fn diff(cfg: &Value, rows: Vec<Value>) -> Result<Vec<Value>> {
+pub fn run(cfg: &Value, rows: Vec<Value>, out: &mut Output) -> Result<()> {
     let key = cfg
         .get("key")
         .map_or(Some("href"), Value::as_str)
@@ -46,31 +50,40 @@ pub fn diff(cfg: &Value, rows: Vec<Value>) -> Result<Vec<Value>> {
         .map_or(Some("all"), Value::as_str)
         .filter(|s| matches!(*s, "created" | "updated" | "deleted" | "all"))
         .ok_or_else(|| invalid("Invalid change filter"))?;
-    let mut output = vec![];
-    for mut row in rows {
+    for (i, mut row) in rows.into_iter().enumerate() {
         let fields = row
             .as_object_mut()
             .ok_or_else(|| failed("Expected object item"))?;
-        let mut old = index(fields.remove("previous").unwrap_or(Value::Null), key)?;
-        let current = index(fields.remove("nextcloud").unwrap_or(Value::Null), key)?;
-        let mut emit = |change: &str, record: Value| {
+        let snapshots =
+            index(fields.remove("previous").unwrap_or(Value::Null), key).and_then(|old| {
+                index(fields.remove("nextcloud").unwrap_or(Value::Null), key).map(|new| (old, new))
+            });
+        let (mut old, current) = match snapshots {
+            Ok(pair) => pair,
+            Err(error) => {
+                out.append(i as u32, Err(error))?;
+                continue;
+            }
+        };
+        let mut emit = |change: &str, record: Value| -> Result<()> {
             if filter == "all" || filter == change {
                 let mut event = row.clone();
                 event["change"] = json!(change);
                 event["nextcloud"] = record;
-                output.push(event)
+                out.push(i as u32, event)?;
             }
+            Ok(())
         };
         for (id, value) in current {
             match old.remove(&id) {
-                None => emit("created", value),
-                Some(prev) if prev != value => emit("updated", value),
+                None => emit("created", value)?,
+                Some(prev) if prev != value => emit("updated", value)?,
                 _ => (),
             }
         }
         for value in old.into_values() {
-            emit("deleted", value)
+            emit("deleted", value)?;
         }
     }
-    Ok(output)
+    Ok(())
 }

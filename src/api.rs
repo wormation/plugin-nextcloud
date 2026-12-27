@@ -45,6 +45,8 @@ pub fn plan(
         });
     }
     let mut req = HttpRequest {
+        max_response_bytes: BODY_LIMIT,
+        timeout_ms: 10_000,
         url: format!("{base}/{}", parts.join("/")),
         method: method.into(),
         headers: vec![],
@@ -126,6 +128,8 @@ pub fn plan(
                             url.push('/');
                             url.push_str(dir);
                             plan.push(HttpRequest {
+                                max_response_bytes: BODY_LIMIT,
+                                timeout_ms: 10_000,
                                 url: url.clone(),
                                 method: "MKCOL".into(),
                                 headers: vec![],
@@ -215,6 +219,20 @@ pub fn plan(
             req.body = Some(Value::Object(params).to_string().into_bytes());
         }
     }
+    if req
+        .body
+        .as_ref()
+        .is_some_and(|body| body.len() > BODY_LIMIT as usize)
+    {
+        return Err(invalid("Request exceeds 2 MiB"));
+    }
+    if req
+        .headers
+        .iter()
+        .any(|(_, v)| v.contains(char::is_control))
+    {
+        return Err(invalid("Invalid header value"));
+    }
     plan.push(req);
     Ok(plan)
 }
@@ -223,6 +241,66 @@ fn scalar(v: &Value) -> String {
         .map(str::to_owned)
         .unwrap_or_else(|| v.to_string())
 }
+pub fn dispatch(
+    name: &str,
+    mut plan: Vec<HttpRequest>,
+    runtime: &mut impl Runtime,
+) -> Result<Value> {
+    let mut send = |req: &HttpRequest| {
+        runtime.fetch(req).map_err(|err| match req.method.as_str() {
+            "GET" | "PROPFIND" | "SEARCH" | "REPORT" => err,
+            _ => fatal(&format!(
+                "{name}: write outcome unknown; check Nextcloud before retrying"
+            )),
+        })
+    };
+    let req = plan
+        .pop()
+        .ok_or_else(|| fatal("Missing Nextcloud request"))?;
+    for parent in plan {
+        let response = send(&parent)?;
+        if response.status != 405 {
+            parse(name, response)?;
+        }
+    }
+    let mut response = send(&req)?;
+    if name == "task.complete" && response.status == 200 {
+        response = send(&dav::complete(req, response)?)?;
+    }
+    parse(name, response)
+}
+
+pub fn status_error(name: &str, status: u16) -> NodeError {
+    service_error(name, "HTTP", status)
+}
+
+fn service_error(name: &str, source: &str, status: u16) -> NodeError {
+    let hint = match status {
+        401 => "check the user ID and generate a new app password in Personal settings → Security",
+        403 if name == "user.create" => {
+            "check admin rights; if password confirmation is required, create the user in Nextcloud"
+        }
+        403 => "check account permissions and access to the app",
+        404 => "check the path, ID and installed app",
+        412 if name == "file.upload" => {
+            "check whether the file already exists before enabling overwrite"
+        }
+        409 | 412 => "refresh metadata and check the ETag before retrying",
+        429 => "rate limited; wait before retrying and reduce request volume",
+        500..=599 => {
+            "service unavailable; check Nextcloud and the proxy, then verify any write before retrying"
+        }
+        206 => "partial downloads are unsupported",
+        _ => "check the operation and Nextcloud status",
+    };
+    let message = format!("{name}: {source} {status}; {hint}");
+    if matches!(status, 401 | 403) {
+        fatal(&message)
+    } else {
+        failed(&message)
+    }
+}
+
 pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
     let status = res.status;
     if name == "talk.messages" && status == 304 {
@@ -232,7 +310,7 @@ pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
         return Ok(json!({"exists":false}));
     }
     if !(200..300).contains(&status) {
-        return Err(failed(&format!("{name}: HTTP {status}")));
+        return Err(status_error(name, status));
     }
     if name == "file.exists" {
         return Ok(json!({"exists":true}));
@@ -277,7 +355,13 @@ pub fn parse(name: &str, res: HttpResponse) -> Result<Value> {
     }
     if let Some(ocs) = data.get_mut("ocs") {
         if ocs["meta"]["status"] != "ok" {
-            return Err(failed("Nextcloud OCS operation failed"));
+            if let Some(code) = ocs["meta"]["statuscode"]
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+            {
+                return Err(service_error(name, "OCS", code));
+            }
+            return Err(failed(&format!("{name}: Nextcloud OCS operation failed")));
         }
         return ocs
             .get_mut("data")
